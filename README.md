@@ -7,7 +7,7 @@
     <img alt="" src="https://img.shields.io/badge/Discord-blue.svg?style=for-the-badge" />
   </a>
 
-fork of [nlhans](https://github.com/nlhans/ets2-sdk-plugin) work
+fork of [nlhans](https://github.com/nlhans/ets2-sdk-plugin) and [RenCloud](https://github.com/RenCloud/scs-sdk-plugin) works.
 
 # SCS Telemetry for EuroTruckSimulator 2 and AmericanTruckSimulator
 
