@@ -8,14 +8,20 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdarg>
+#include <cstdio>
+#include <cstring>
 #include <string>
 // SDK
 #include "amtrucks/scssdk_ats.h"
+#include "amtrucks/scssdk_input_ats.h"
 #include "amtrucks/scssdk_telemetry_ats.h"
 #include "eurotrucks2/scssdk_eut2.h"
+#include "eurotrucks2/scssdk_input_eut2.h"
 #include "eurotrucks2/scssdk_telemetry_eut2.h"
+#include "scssdk_input.h"
 #include "scssdk_telemetry.h"
 
 // Plug-in
@@ -62,16 +68,170 @@
       SCS_TELEMETRY_##name, SCS_U32_NIL, SCS_VALUE_TYPE_##type, \
       SCS_TELEMETRY_CHANNEL_FLAG_no_value, handler, &(to))
 
-SharedMemory* telem_mem;
-scsTelemetryMap_t* telem_ptr;
+SharedMemory* telem_mem = nullptr;
+scsTelemetryMap_t* telem_ptr = nullptr;
+SharedMemory* custom_input_mem = nullptr;
+scsCustomInputMap_t* custom_input_ptr = nullptr;
 
 // const: scs_mmf_name
 // Name/Location of the Shared Memory
 const wchar_t* scs_mmf_name = SCS_PLUGIN_MMF_NAME;
+const wchar_t* scs_custom_input_mmf_name = SCS_PLUGIN_CUSTOM_INPUT_MMF_NAME;
 
 // ptr: game_log
 // Used to write to the game log
 scs_log_t game_log = nullptr;
+
+namespace {
+constexpr scs_u32_t kCustomInputAxisCount = CUSTOM_INPUT_AXIS_COUNT;
+constexpr scs_u32_t kCustomInputButtonCount = CUSTOM_INPUT_BUTTON_COUNT;
+constexpr scs_u32_t kCustomInputCount =
+    kCustomInputAxisCount + kCustomInputButtonCount;
+
+struct custom_input_runtime_t {
+  bool was_enabled = false;
+  bool reset_pending = false;
+  scs_u32_t next_reported_input = 0;
+} custom_input_runtime;
+
+std::array<scs_input_device_input_t, kCustomInputCount>
+    custom_input_definitions = {};
+std::array<std::array<char, 24>, kCustomInputCount> custom_input_names = {};
+std::array<std::array<char, 32>, kCustomInputCount>
+    custom_input_display_names = {};
+
+void initialize_custom_input_defaults() {
+  if (custom_input_ptr == nullptr) {
+    return;
+  }
+
+  custom_input_ptr->enabled = false;
+  std::memset(custom_input_ptr->axis, 0, sizeof(custom_input_ptr->axis));
+  std::memset(custom_input_ptr->button, 0, sizeof(custom_input_ptr->button));
+}
+
+bool ensure_telemetry_shared_memory() {
+  if (telem_mem != nullptr && telem_mem->Hooked() && telem_ptr != nullptr) {
+    return true;
+  }
+
+  if (telem_mem != nullptr) {
+    telem_mem->Close();
+    delete telem_mem;
+    telem_mem = nullptr;
+  }
+
+  telem_mem = new SharedMemory(scs_mmf_name, SCS_PLUGIN_MMF_SIZE);
+
+  if (telem_mem == nullptr || !telem_mem->Hooked()) {
+    if (telem_mem != nullptr) {
+      telem_mem->Close();
+      delete telem_mem;
+      telem_mem = nullptr;
+    }
+    telem_ptr = nullptr;
+    return false;
+  }
+
+  telem_ptr = static_cast<scsTelemetryMap_t*>(telem_mem->GetBuffer());
+  if (telem_ptr == nullptr) {
+    telem_mem->Close();
+    delete telem_mem;
+    telem_mem = nullptr;
+    return false;
+  }
+
+  return true;
+}
+
+void release_telemetry_shared_memory() {
+  if (telem_mem != nullptr) {
+    telem_mem->Close();
+    delete telem_mem;
+    telem_mem = nullptr;
+  }
+  telem_ptr = nullptr;
+}
+
+bool ensure_custom_input_shared_memory() {
+  if (custom_input_mem != nullptr && custom_input_mem->Hooked() &&
+      custom_input_ptr != nullptr) {
+    return true;
+  }
+
+  if (custom_input_mem != nullptr) {
+    custom_input_mem->Close();
+    delete custom_input_mem;
+    custom_input_mem = nullptr;
+  }
+
+  custom_input_mem = new SharedMemory(scs_custom_input_mmf_name,
+                                      SCS_PLUGIN_CUSTOM_INPUT_MMF_SIZE);
+
+  if (custom_input_mem == nullptr || !custom_input_mem->Hooked()) {
+    if (custom_input_mem != nullptr) {
+      custom_input_mem->Close();
+      delete custom_input_mem;
+      custom_input_mem = nullptr;
+    }
+    custom_input_ptr = nullptr;
+    return false;
+  }
+
+  custom_input_ptr =
+      static_cast<scsCustomInputMap_t*>(custom_input_mem->GetBuffer());
+  if (custom_input_ptr == nullptr) {
+    custom_input_mem->Close();
+    delete custom_input_mem;
+    custom_input_mem = nullptr;
+    return false;
+  }
+
+  initialize_custom_input_defaults();
+  return true;
+}
+
+void release_custom_input_shared_memory() {
+  if (custom_input_mem != nullptr) {
+    custom_input_mem->Close();
+    delete custom_input_mem;
+    custom_input_mem = nullptr;
+  }
+  custom_input_ptr = nullptr;
+}
+
+void build_custom_input_definitions() {
+  for (scs_u32_t i = 0; i < kCustomInputAxisCount; ++i) {
+    std::snprintf(custom_input_names[i].data(), custom_input_names[i].size(),
+                  "axis_%u", static_cast<unsigned>(i + 1));
+    std::snprintf(custom_input_display_names[i].data(),
+                  custom_input_display_names[i].size(), "Custom Axis %u",
+                  static_cast<unsigned>(i + 1));
+
+    custom_input_definitions[i].name = custom_input_names[i].data();
+    custom_input_definitions[i].display_name =
+        custom_input_display_names[i].data();
+    custom_input_definitions[i].value_type = SCS_VALUE_TYPE_float;
+  }
+
+  for (scs_u32_t i = 0; i < kCustomInputButtonCount; ++i) {
+    const auto input_index = kCustomInputAxisCount + i;
+
+    std::snprintf(custom_input_names[input_index].data(),
+                  custom_input_names[input_index].size(), "button_%u",
+                  static_cast<unsigned>(i + 1));
+    std::snprintf(custom_input_display_names[input_index].data(),
+                  custom_input_display_names[input_index].size(),
+                  "Custom Button %u", static_cast<unsigned>(i + 1));
+
+    custom_input_definitions[input_index].name =
+        custom_input_names[input_index].data();
+    custom_input_definitions[input_index].display_name =
+        custom_input_display_names[input_index].data();
+    custom_input_definitions[input_index].value_type = SCS_VALUE_TYPE_bool;
+  }
+}
+}  // namespace
 
 // About: Game log
 //
@@ -496,6 +656,11 @@ SCSAPI_VOID telemetry_frame_start(const scs_event_t UNUSED(event),
   }
 }
 
+SCSAPI_VOID telemetry_frame_end(const scs_event_t UNUSED(event),
+                                const void* const UNUSED(event_info),
+                                scs_context_t UNUSED(context)) {
+}
+
 // Function: telemetry_pause
 // called if the game fires the event start/pause. Used to set the paused value
 SCSAPI_VOID telemetry_pause(const scs_event_t event,
@@ -762,6 +927,110 @@ SCSAPI_VOID telemetry_store_fplacement(const scs_string_t name,
       value->value_fplacement.orientation.roll;
 }
 
+SCSAPI_VOID custom_input_active_callback(const scs_u8_t active,
+                                         const scs_context_t UNUSED(context)) {
+  if (active == 0) {
+    custom_input_runtime.reset_pending = true;
+  } else {
+    custom_input_runtime.next_reported_input = 0;
+  }
+}
+
+SCSAPI_RESULT custom_input_event_callback(scs_input_event_t* const event_info,
+                                          const scs_u32_t flags,
+                                          const scs_context_t UNUSED(context)) {
+  if (event_info == nullptr || custom_input_ptr == nullptr) {
+    return SCS_RESULT_not_found;
+  }
+
+  if (flags & SCS_INPUT_EVENT_CALLBACK_FLAG_first_in_frame) {
+    custom_input_runtime.next_reported_input = 0;
+
+    const auto enabled = custom_input_ptr->enabled;
+    if (!enabled && custom_input_runtime.was_enabled) {
+      custom_input_runtime.reset_pending = true;
+    }
+    custom_input_runtime.was_enabled = enabled;
+  }
+
+  const auto send_reset =
+      custom_input_runtime.reset_pending && !custom_input_ptr->enabled;
+  if (!custom_input_ptr->enabled && !send_reset) {
+    return SCS_RESULT_not_found;
+  }
+
+  if (custom_input_runtime.next_reported_input >= kCustomInputCount) {
+    custom_input_runtime.reset_pending = false;
+    return SCS_RESULT_not_found;
+  }
+
+  const auto input_index = custom_input_runtime.next_reported_input++;
+  event_info->input_index = input_index;
+
+  if (input_index < kCustomInputAxisCount) {
+    event_info->value_float.value =
+        send_reset ? 0.0f : custom_input_ptr->axis[input_index];
+  } else {
+    const auto button_index = input_index - kCustomInputAxisCount;
+    event_info->value_bool.value =
+        send_reset ? 0 : (custom_input_ptr->button[button_index] ? 1 : 0);
+  }
+
+  return SCS_RESULT_ok;
+}
+
+SCSAPI_RESULT scs_input_init(
+    const scs_u32_t version, const scs_input_init_params_t* const params) {
+  if (version != SCS_INPUT_VERSION_1_00) {
+    return SCS_RESULT_unsupported;
+  }
+
+  const auto* version_params =
+      static_cast<const scs_input_init_params_v100_t*>(params);
+  if (version_params == nullptr) {
+    return SCS_RESULT_generic_error;
+  }
+
+  game_log = version_params->common.log;
+
+  if (!ensure_custom_input_shared_memory()) {
+    return SCS_RESULT_generic_error;
+  }
+
+  build_custom_input_definitions();
+
+  scs_input_device_t device_info;
+  std::memset(&device_info, 0, sizeof(device_info));
+  device_info.name = "scs_sdk_plugin_custom";
+  device_info.display_name = "SCS SDK Plugin Custom";
+  device_info.type = SCS_INPUT_DEVICE_TYPE_generic;
+  device_info.input_count = kCustomInputCount;
+  device_info.inputs = custom_input_definitions.data();
+  device_info.input_active_callback = custom_input_active_callback;
+  device_info.input_event_callback = custom_input_event_callback;
+  device_info.callback_context = nullptr;
+
+  if (version_params->register_device(&device_info) != SCS_RESULT_ok) {
+    version_params->common.log(SCS_LOG_TYPE_error,
+                               "Unable to register custom input device");
+    release_custom_input_shared_memory();
+    return SCS_RESULT_generic_error;
+  }
+
+  custom_input_runtime = {};
+
+  return SCS_RESULT_ok;
+}
+
+SCSAPI_VOID scs_input_shutdown() {
+  if (custom_input_ptr != nullptr) {
+    initialize_custom_input_defaults();
+  }
+
+  custom_input_runtime = {};
+  release_custom_input_shared_memory();
+}
+
 /**
  * @brief Telemetry API initialization function.
  *
@@ -770,6 +1039,10 @@ SCSAPI_VOID telemetry_store_fplacement(const scs_string_t name,
 
 SCSAPI_RESULT scs_telemetry_init(
     const scs_u32_t version, const scs_telemetry_init_params_t* const params) {
+  if (params == nullptr) {
+    return SCS_RESULT_generic_error;
+  }
+
   // We currently support only two version.
   // TODO test this first test seems to work
   const scs_telemetry_init_params_v100_t* version_params;
@@ -786,28 +1059,12 @@ SCSAPI_RESULT scs_telemetry_init(
   }
 
   game_log = version_params->common.log;
-  if (version_params == nullptr) {
-    return SCS_RESULT_generic_error;
-  }
 #if LOGGING
   log_line("LOGGING is active find at %s", logger::path.c_str());
   logger::out << "start logging" << '\n';
 #endif
 
-  /*** ACQUIRE SHARED MEMORY BUFFER ***/
-  telem_mem = new SharedMemory(scs_mmf_name, SCS_PLUGIN_MMF_SIZE);
-
-  if (telem_mem == nullptr) {
-    return SCS_RESULT_generic_error;
-  }
-
-  if (!telem_mem->Hooked()) {
-    return SCS_RESULT_generic_error;
-  }
-
-  telem_ptr = static_cast<scsTelemetryMap_t*>(telem_mem->GetBuffer());
-
-  if (telem_ptr == nullptr) {
+  if (!ensure_telemetry_shared_memory()) {
     return SCS_RESULT_generic_error;
   }
 
@@ -816,6 +1073,7 @@ SCSAPI_RESULT scs_telemetry_init(
   /*** INITIALIZE TELEMETRY MAP TO DEFAULT ***/
   telem_ptr->paused = true;
   telem_ptr->time = 0;
+  telem_ptr->truck_additional_f.adblueAverageConsumption = 0.0f;
   // Get SCS Game Version and Set Plugin Version
   telem_ptr->scs_values.telemetry_plugin_revision = PLUGIN_REVID;
   telem_ptr->scs_values.version_major =
@@ -852,6 +1110,9 @@ SCSAPI_RESULT scs_telemetry_init(
       version_params->register_for_event(SCS_TELEMETRY_EVENT_frame_start,
                                          telemetry_frame_start,
                                          nullptr) == SCS_RESULT_ok &&
+      version_params->register_for_event(SCS_TELEMETRY_EVENT_frame_end,
+                                         telemetry_frame_end,
+                                         nullptr) == SCS_RESULT_ok &&
       version_params->register_for_event(SCS_TELEMETRY_EVENT_paused,
                                          telemetry_pause,
                                          nullptr) == SCS_RESULT_ok &&
@@ -872,6 +1133,7 @@ SCSAPI_RESULT scs_telemetry_init(
   }
 
   if (!events_registered) {
+    release_telemetry_shared_memory();
     return SCS_RESULT_generic_error;
   }
 
@@ -986,10 +1248,8 @@ SCSAPI_RESULT scs_telemetry_init(
   REGISTER_CHANNEL(TRUCK_CHANNEL_fuel_warning, bool,
                    telem_ptr->truck_b.fuelWarning);
   REGISTER_CHANNEL(TRUCK_CHANNEL_adblue, float, telem_ptr->truck_f.adblue);
-
-  // registerChannel(TRUCK_CHANNEL_adblue_average_consumption, float,
-  // telem_ptr->tel_rev3.adblueConsumption); // seems not to work in ets2/ATS at
-  // 19/10 skd 1.9 and actual game versions
+  REGISTER_CHANNEL(TRUCK_CHANNEL_adblue_average_consumption, float,
+                   telem_ptr->truck_additional_f.adblueAverageConsumption);
   REGISTER_CHANNEL(TRUCK_CHANNEL_oil_pressure, float,
                    telem_ptr->truck_f.oilPressure);
   REGISTER_CHANNEL(TRUCK_CHANNEL_oil_temperature, float,
@@ -1148,10 +1408,10 @@ SCSAPI_RESULT scs_telemetry_init(
             telem_ptr->trailer.trailer[i].com_f.wheelRotation[j], j);
         REGISTER_CHANNEL_TRAILER_INDEX(
             i, wheel.lift, float,
-            telem_ptr->trailer.trailer[0].com_f.wheelLift[j], j);
+            telem_ptr->trailer.trailer[i].com_f.wheelLift[j], j);
         REGISTER_CHANNEL_TRAILER_INDEX(
             i, wheel.lift.offset, float,
-            telem_ptr->trailer.trailer[0].com_f.wheelLiftOffset[j], j);
+            telem_ptr->trailer.trailer[i].com_f.wheelLiftOffset[j], j);
       }
     }
   }
@@ -1199,24 +1459,24 @@ SCSAPI_VOID scs_telemetry_shutdown() {
 #if LOGGING
   logger::flush();
 #endif
-  // Close MemoryMap
-  telem_ptr->sdkActive = false;
-  telem_ptr->scs_values.game = 0;
-  telem_ptr->scs_values.telemetry_plugin_revision = 0;
-  telem_ptr->scs_values.telemetry_version_game_major = 0;
-  telem_ptr->scs_values.telemetry_version_game_minor = 0;
-  telem_ptr->scs_values.version_major = 0;
-  telem_ptr->scs_values.version_minor = 0;
+  if (telem_ptr != nullptr) {
+    telem_ptr->sdkActive = false;
+    telem_ptr->scs_values.game = 0;
+    telem_ptr->scs_values.telemetry_plugin_revision = 0;
+    telem_ptr->scs_values.telemetry_version_game_major = 0;
+    telem_ptr->scs_values.telemetry_version_game_minor = 0;
+    telem_ptr->scs_values.version_major = 0;
+    telem_ptr->scs_values.version_minor = 0;
 
-  telem_ptr->time = 0;
-  telem_ptr->simulatedTime = 0;
-  telem_ptr->renderTime = 0;
-  telem_ptr->common_ui.time_abs = 0;
-  telem_ptr->common_f.scale = 0;
-
-  if (telem_mem != nullptr) {
-    telem_mem->Close();
+    telem_ptr->time = 0;
+    telem_ptr->simulatedTime = 0;
+    telem_ptr->renderTime = 0;
+    telem_ptr->common_ui.time_abs = 0;
+    telem_ptr->common_f.scale = 0;
+    telem_ptr->truck_additional_f.adblueAverageConsumption = 0.0f;
   }
+
+  release_telemetry_shared_memory();
 }
 
 // Telemetry api.
@@ -1224,6 +1484,7 @@ SCSAPI_VOID scs_telemetry_shutdown() {
 // ReSharper disable once CppInconsistentNaming
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason_for_call, LPVOID reseved) {
   if (reason_for_call == DLL_PROCESS_DETACH) {
+    scs_input_shutdown();
     scs_telemetry_shutdown();
   }
   return TRUE;

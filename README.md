@@ -14,6 +14,7 @@ fork of [nlhans](https://github.com/nlhans/ets2-sdk-plugin) and [RenCloud](https
 SCS has kindly released a SDK that allows developers and users to stream telemetry data from the game to any 3rd party applications. An example program was provided (and often used) which enabled streaming data by using text files stored on the users harddisk. This puts unnecessary stress on the users harddrive (not the mention the number of re-writes that would hurt SSDs), and moreover requires the user to manually configure the telemetry data source.
 
 This SDK plug-in transports the telemetry stream via a Memory Mapped File. This is a special Windows (file)stream which resides completely in RAM and can be read from multiple applications.
+It also supports writing custom game inputs through a dedicated input map.
 
 ## Installation
 
@@ -32,7 +33,20 @@ Sadly the usage of the documentation generating syntax leads to a lot of `warnin
 
 ### Overview
 
-This plug-in stores it's data inside a Memory Mapped File, or "Shared Memory". This allows it to operate without any access to harddrive, or configuration hassle by the user to locate the memory map.
+This plug-in stores data inside Memory Mapped Files ("Shared Memory"). This allows it to operate without any access to harddrive, or configuration hassle by the user to locate the memory map.
+
+### Shared Memory Maps
+
+The plugin currently uses two maps:
+
+- `Local\SCSTelemetry`
+  - telemetry output (read by external apps)
+  - binary layout in `scs-telemetry/inc/scs-telemetry-common.hpp` (`scsTelemetryMap_t`)
+- `Local\SCSCustomInput`
+  - custom input state (written by external apps, consumed by the plugin input device)
+  - binary layout in `scs-telemetry/inc/scs-telemetry-common.hpp` (`scsCustomInputMap_t`)
+
+Keeping telemetry and custom input in separate maps improves isolation and reduces risk of accidental overwrite.
 
 ### Rev Numbers
 
@@ -387,6 +401,33 @@ May I forgot something or there is a missing version information. When you found
 The fields are updated as fast as ETS2/ATS can and will do, as this is how the SDK has been designed by SCS. When a telemetry value has changed the SDK will immediately call a handler. This plug-in implements this handler which stores the data to the right field inside the data structure.
 There is no "sample ticker" yet. This must be done at the client side, by regularly checking if the timestamp has been updated.
 
+## Custom Input API
+
+Starting with revision 14 the plugin exports the SCS Input API and registers a generic custom input device.
+
+- Device name: `scs_sdk_plugin_custom`
+- Inputs:
+  - `axis_1` .. `axis_8` (float)
+  - `button_1` .. `button_32` (bool)
+
+The plugin reads these values from `Local\SCSCustomInput`.
+
+### C# Usage
+
+With `SCSSdkClient`, write custom inputs using:
+
+```csharp
+var telemetry = new SCSSdkTelemetry();
+telemetry.SetCustomInputEnabled(true);
+telemetry.SetCustomInputAxis(0, 0.5f);     // axis_1
+telemetry.SetCustomInputButton(0, true);   // button_1
+```
+
+You can also bulk write arrays with:
+
+- `SetCustomInputAxes(float[] values)`
+- `SetCustomInputButtons(bool[] values)`
+
 ## Client Implementations
 
 ### C#
@@ -399,7 +440,11 @@ If you want to use javascript have a look here [Kniffen TruckSim-Telemetry](http
 
 ### Other
 
-For other languages you need to create/find a library that can open and read MemoryMapped files. The data storage format is binary and can be found in "scs-telemetry/inc/scs-telemetry-common.hpp". The shared memory map name is "Local\SCSTelemetry". I will add some more documentary in this header later.
+For other languages you need to create/find a library that can open and read/write MemoryMapped files.
+The data storage format is binary and can be found in `scs-telemetry/inc/scs-telemetry-common.hpp`.
+
+- Telemetry map: `Local\SCSTelemetry` (`scsTelemetryMap_t`)
+- Custom input map: `Local\SCSCustomInput` (`scsCustomInputMap_t`)
 
 ## Upcoming Changes
 

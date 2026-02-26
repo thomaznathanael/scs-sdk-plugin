@@ -1,5 +1,31 @@
 # Changelog
 
+## Rev 14
+
+### Important Changes
+
+- add SCS Input API export and lifecycle to the plugin:
+  - `scs_input_init`
+  - `scs_input_shutdown`
+- add custom input generic device registration (`scs_sdk_plugin_custom`)
+- split shared memory into two maps:
+  - `Local\SCSTelemetry` for telemetry output
+  - `Local\SCSCustomInput` for custom input write-in
+
+### New Values / Structures
+
+- add `scsCustomInputMap_t` in `scs-telemetry-common.hpp`
+  - `enabled`
+  - `axis[8]`
+  - `button[32]`
+- C# client now provides:
+  - `SetCustomInputEnabled`
+  - `SetCustomInputAxis`
+  - `SetCustomInputButton`
+  - `SetCustomInputAxes`
+  - `SetCustomInputButtons`
+  - `Control.CustomValues` readback (enabled/axes/buttons)
+
 ## Rev 12, Update 1
 
 - fix: add check to avoid a race condition when converting the data

@@ -5,3 +5,28 @@ Title: Guides
 About: C++
 	
 	To see some information to the C++ Code look here <C++ Code>.
+
+Topic: Shared Memory Maps
+
+	The plugin uses two memory mapped files:
+
+	- Local\SCSTelemetry
+	  telemetry output map
+	  structure: scsTelemetryMap_t
+
+	- Local\SCSCustomInput
+	  custom input write-in map
+	  structure: scsCustomInputMap_t
+
+Topic: Custom Input
+
+	The plugin registers an input device called `scs_sdk_plugin_custom`
+	using the SCS Input API.
+
+	Inputs:
+	- axis_1 .. axis_8 (float)
+	- button_1 .. button_32 (bool)
+
+	External applications should write these values into
+	`Local\SCSCustomInput`. The game can then bind and consume them
+	as regular inputs.

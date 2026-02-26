@@ -102,6 +102,31 @@ namespace SCSSdkClient {
         }
 
         /// <summary>
+        ///     Enable/disable forwarding of custom input values to the game device.
+        /// </summary>
+        public void SetCustomInputEnabled(bool enabled) => SharedMemory?.SetCustomInputEnabled(enabled);
+
+        /// <summary>
+        ///     Set one custom axis value (axis_1..axis_8 by index 0..7).
+        /// </summary>
+        public void SetCustomInputAxis(int index, float value) => SharedMemory?.SetCustomInputAxis(index, value);
+
+        /// <summary>
+        ///     Set one custom button state (button_1..button_32 by index 0..31).
+        /// </summary>
+        public void SetCustomInputButton(int index, bool pressed) => SharedMemory?.SetCustomInputButton(index, pressed);
+
+        /// <summary>
+        ///     Set custom axis values in batch.
+        /// </summary>
+        public void SetCustomInputAxes(float[] values) => SharedMemory?.SetCustomInputAxes(values);
+
+        /// <summary>
+        ///     Set custom button values in batch.
+        /// </summary>
+        public void SetCustomInputButtons(bool[] values) => SharedMemory?.SetCustomInputButtons(values);
+
+        /// <summary>
         ///     Set up SCS telemetry provider.
         ///     Connects to shared memory map, sets up timebase.
         /// </summary>
@@ -139,6 +164,8 @@ namespace SCSSdkClient {
             if (scsTelemetry == null) {
                 return;
             }
+
+            SharedMemory.RefreshCustomInput(scsTelemetry.ControlValues.CustomValues);
 
             // check if sdk is NOT running
             if (!scsTelemetry.SdkActive && !paused) {

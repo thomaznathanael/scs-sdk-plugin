@@ -263,6 +263,11 @@ namespace SCSSdkClient.Object {
                     public float AdBlue { get; internal set; }
 
                     /// <summary>
+                    ///     Average consumption of AdBlue in liters/km
+                    /// </summary>
+                    public float AdBlueAverageConsumption { get; internal set; }
+
+                    /// <summary>
                     ///     Pressure of the oil in psi
                     /// </summary>
                     public float OilPressure { get; internal set; }

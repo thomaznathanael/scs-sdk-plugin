@@ -12,6 +12,7 @@ namespace SCSSdkClient.Object {
             public Control() {
                 InputValues = new Input();
                 GameValues = new Game();
+                CustomValues = new Custom();
             }
 
             /// <summary>
@@ -23,6 +24,11 @@ namespace SCSSdkClient.Object {
             ///     Cpntains the values the game use
             /// </summary>
             public Game GameValues { get; internal set; }
+
+            /// <summary>
+            ///     Contains values for custom input device axes/buttons.
+            /// </summary>
+            public Custom CustomValues { get; internal set; }
 
 
             /// <inheritdoc />
@@ -142,6 +148,29 @@ namespace SCSSdkClient.Object {
                 /// <!----> **INFORMATION** <!---->
                 /// <seealso cref="Input.Clutch" />
                 public float Clutch { get; internal set; }
+            }
+
+            /// <summary>
+            ///     Values mirrored from the plugin custom input region.
+            /// </summary>
+            public class Custom {
+                public const int AxisCount = 8;
+                public const int ButtonCount = 32;
+
+                /// <summary>
+                ///     Enable/disable forwarding of custom inputs to the game.
+                /// </summary>
+                public bool Enabled { get; internal set; }
+
+                /// <summary>
+                ///     Custom axis values.
+                /// </summary>
+                public float[] Axes { get; internal set; } = new float[AxisCount];
+
+                /// <summary>
+                ///     Custom button values.
+                /// </summary>
+                public bool[] Buttons { get; internal set; } = new bool[ButtonCount];
             }
         }
     }

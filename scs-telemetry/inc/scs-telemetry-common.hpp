@@ -7,7 +7,7 @@
 // - Shared memory map struct layout
 // - [..]
 
-#define PLUGIN_REVID					12
+#define PLUGIN_REVID					14
 
 #define ETS2                            1
 #define ATS                             2
@@ -24,6 +24,8 @@
 #include "scssdk.h"
 #define SCS_PLUGIN_MMF_NAME TEXT("Local\\SCSTelemetry")
 #define SCS_PLUGIN_MMF_SIZE (32*1024)
+#define SCS_PLUGIN_CUSTOM_INPUT_MMF_NAME TEXT("Local\\SCSCustomInput")
+#define SCS_PLUGIN_CUSTOM_INPUT_MMF_SIZE (1024)
 /**
  * \brief string size for all strings (most of them) the amount of fields in the shared memory field
  */
@@ -37,6 +39,18 @@
   // macro: SUBSTANCE_SIZE
   // The maximum number of substances that are saved to the memory
 #define SUBSTANCE_SIZE 25
+
+// Maximum number of custom inputs exported through the shared memory
+// and registered as a generic SCS input device.
+#define CUSTOM_INPUT_AXIS_COUNT 8
+#define CUSTOM_INPUT_BUTTON_COUNT 32
+
+typedef struct scsCustomInputMap_s {
+	bool enabled;
+	char buffer_enabled[3];
+	float axis[CUSTOM_INPUT_AXIS_COUNT];
+	bool button[CUSTOM_INPUT_BUTTON_COUNT];
+} scsCustomInputMap_t;
 
 bool check_min_version(unsigned const int min_ets2, unsigned const int min_ats);
 bool check_max_version(unsigned const int min_ets2, unsigned const int min_ats);
@@ -317,7 +331,10 @@ typedef struct scsTelemetryMap_s
 	struct {
 		float cargoDamage;
 	}job_f;
-	char buffer_f[28];
+	struct {
+		float adblueAverageConsumption;
+	}truck_additional_f;
+	char buffer_f[24];
 	//----- END OF FOURTH ZONE AT OFFSET 1499 -----//
 
 	//----- START OF FIFTH ZONE AT OFFSET 1500 -----//

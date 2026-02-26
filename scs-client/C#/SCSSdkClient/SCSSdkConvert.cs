@@ -180,6 +180,7 @@ namespace SCSSdkClient {
             retData.GamePlay.RefuelEvent.Amount = GetFloat();
 
             retData.JobValues.CargoValues.CargoDamage = GetFloat();
+            retData.TruckValues.CurrentValues.DashboardValues.AdBlueAverageConsumption = GetFloat();
 
             NextOffsetArea();
 
